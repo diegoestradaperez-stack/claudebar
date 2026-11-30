@@ -299,6 +299,43 @@ static void TestSessionParsing(void) {
         CBCheckEqualString(s.status, @"idle", @"reads status");
     }
 
+    // A derived name is a folder slug plus an instance suffix
+    // ("claude-code-c5") and must be distinguishable from a real title.
+    CBCheckEqualString(s.nameSource ?: @"", @"", @"real titles carry no nameSource");
+    CBSessionInfo *derived = [CBSessions sessionFromJSON:@{
+        @"sessionId": @"x", @"pid": @1,
+        @"name": @"claude-code-c5", @"nameSource": @"derived",
+    }];
+    CBCheckEqualString(derived.nameSource, @"derived", @"reads nameSource");
+
+    // Title resolution — the reason "claude-code-c5" used to show on the bar.
+    CBCheckEqualString([CBSessions displayTitleForName:@"claude-code-c5"
+                                            nameSource:@"derived"
+                                                   cwd:@"/Users/x/Claude code"
+                                               aiTitle:@"Build touch bar app"],
+                       @"Build touch bar app", @"AI title wins over a derived slug");
+
+    CBCheckEqualString([CBSessions displayTitleForName:@"claude-code-c5"
+                                            nameSource:@"derived"
+                                                   cwd:@"/Users/x/Claude code"
+                                               aiTitle:nil],
+                       @"Claude code", @"derived slug falls back to the folder");
+
+    CBCheckEqualString([CBSessions displayTitleForName:@"Eco Water landing page"
+                                            nameSource:nil
+                                                   cwd:@"/Users/x/eco"
+                                               aiTitle:nil],
+                       @"Eco Water landing page", @"a real name is kept");
+
+    CBCheckEqualString([CBSessions displayTitleForName:@"Eco Water landing page"
+                                            nameSource:nil
+                                                   cwd:@"/Users/x/eco"
+                                               aiTitle:@"Continue Eco Water"],
+                       @"Continue Eco Water", @"AI title outranks a real name too");
+
+    CBCheck([CBSessions displayTitleForName:nil nameSource:nil cwd:nil aiTitle:nil] == nil,
+            @"no sources yields nil", @"");
+
     CBCheck([CBSessions sessionFromJSON:@{}] == nil, @"rejects a session with no id", @"");
     CBCheck([CBSessions sessionFromJSON:(id)@"nope"] == nil, @"rejects a non-dictionary", @"");
     // Older session files omit status/name entirely.
@@ -393,9 +430,11 @@ static void TestLiveData(void) {
     NSArray<CBSessionInfo *> *live = [sessions currentSessionsWithScanner:scanner];
     printf("       %lu live session(s)\n", (unsigned long)live.count);
     for (CBSessionInfo *s in live) {
-        printf("       pid %-6d %-28s transcript=%s\n", s.pid,
-               (s.name ?: s.sessionId).UTF8String,
-               s.transcriptPath ? "yes" : "NOT FOUND");
+        NSString *aiTitle = [scanner titleForSessionId:s.sessionId];
+        printf("       pid %-6d name=%-22s source=%-8s\n", s.pid,
+               (s.name ?: @"-").UTF8String, (s.nameSource ?: @"-").UTF8String);
+        printf("                   title=%s\n",
+               aiTitle.length ? aiTitle.UTF8String : "(none — will fall back)");
     }
     // Every live session should resolve to a transcript; if not, the
     // sessionId -> path lookup is broken.

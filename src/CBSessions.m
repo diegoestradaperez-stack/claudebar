@@ -22,7 +22,24 @@
     id cwd = json[@"cwd"];       s.cwd    = [cwd isKindOfClass:NSString.class] ? cwd : nil;
     id name = json[@"name"];     s.name   = [name isKindOfClass:NSString.class] ? name : nil;
     id st = json[@"status"];     s.status = [st isKindOfClass:NSString.class] ? st : nil;
+    id ns = json[@"nameSource"]; s.nameSource = [ns isKindOfClass:NSString.class] ? ns : nil;
     return s;
+}
+
++ (NSString *)displayTitleForName:(NSString *)name
+                       nameSource:(NSString *)nameSource
+                              cwd:(NSString *)cwd
+                          aiTitle:(NSString *)aiTitle {
+    if (aiTitle.length) return aiTitle;
+
+    BOOL derived = [nameSource isEqualToString:@"derived"];
+    if (name.length && !derived) return name;
+
+    if (cwd.length) {
+        NSString *folder = cwd.lastPathComponent;
+        if (folder.length) return folder;
+    }
+    return name.length ? name : nil;
 }
 
 /// kill(pid, 0) succeeds for a live process; EPERM means it exists but is

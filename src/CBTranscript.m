@@ -175,6 +175,7 @@ static NSString *CBTruncate(NSString *s, NSUInteger max) {
     NSMutableDictionary<NSString *, NSNumber *> *_offsets;   // path -> bytes consumed
     NSMutableDictionary<NSString *, NSData *> *_partials;    // path -> trailing partial line
     NSMutableArray<CBUsageSample *> *_samples;
+    NSMutableDictionary<NSString *, NSString *> *_titles;    // sessionId -> ai title
 }
 
 - (instancetype)init {
@@ -182,6 +183,7 @@ static NSString *CBTruncate(NSString *s, NSUInteger max) {
         _offsets = [NSMutableDictionary dictionary];
         _partials = [NSMutableDictionary dictionary];
         _samples = [NSMutableArray array];
+        _titles = [NSMutableDictionary dictionary];
         _retentionSeconds = 7 * 24 * 60 * 60;
         _projectsRoot = [NSHomeDirectory() stringByAppendingPathComponent:@".claude/projects"];
     }
@@ -206,6 +208,10 @@ static NSString *CBTruncate(NSString *s, NSUInteger max) {
         }
     }
     return paths;
+}
+
+- (NSString *)titleForSessionId:(NSString *)sessionId {
+    return sessionId.length ? _titles[sessionId] : nil;
 }
 
 - (NSString *)transcriptPathForSessionId:(NSString *)sessionId {
@@ -279,8 +285,22 @@ static NSString *CBTruncate(NSString *s, NSUInteger max) {
         _offsets[path] = @(size);
 
         for (NSData *line in [CBTranscript splitLines:complete]) {
-            // Cheap reject before invoking the JSON parser.
             if (line.length < 40) continue;
+
+            // Cheap byte-level rejects before invoking the JSON parser.
+            if (CBDataContainsToken(line, "aiTitle")) {
+                id obj = [NSJSONSerialization JSONObjectWithData:line options:0 error:NULL];
+                if ([obj isKindOfClass:NSDictionary.class]) {
+                    NSString *title = obj[@"aiTitle"];
+                    NSString *sid = obj[@"sessionId"];
+                    if ([title isKindOfClass:NSString.class] && title.length &&
+                        [sid isKindOfClass:NSString.class] && sid.length) {
+                        _titles[sid] = title;  // later entries supersede earlier ones
+                    }
+                }
+                continue;
+            }
+
             if (!CBDataContainsToken(line, "output_tokens")) continue;
             CBUsageSample *s = [CBTranscript sampleFromLine:line];
             if (s && s.timestamp >= cutoff) {

@@ -164,6 +164,14 @@ static const unsigned long long kCBTailBytes = 256 * 1024;
     return nil;
 }
 
+- (NSString *)titleForSession:(CBSessionInfo *)session {
+    if (!session) return nil;
+    return [CBSessions displayTitleForName:session.name
+                                nameSource:session.nameSource
+                                       cwd:session.cwd
+                                   aiTitle:[_scanner titleForSessionId:session.sessionId]];
+}
+
 - (CBSnapshot *)snapshotForSession:(CBSessionInfo *)session {
     CBSnapshot *snap = [CBSnapshot new];
     NSTimeInterval now = [NSDate date].timeIntervalSince1970;
@@ -183,9 +191,13 @@ static const unsigned long long kCBTailBytes = 256 * 1024;
     }
     snap.state = activity.state;
 
+    // While a tool runs the label names the tool; once the turn is over it
+    // names the session instead. Clawd already signals idle by sitting still,
+    // so the text doesn't repeat it and the full width goes to the title.
     NSString *label = [activity displayText];
-    if (session.name.length && activity.state == CBActivityStateIdle) {
-        label = [NSString stringWithFormat:@"Idle — %@", session.name];
+    if (activity.state == CBActivityStateIdle) {
+        NSString *title = [self titleForSession:session];
+        if (title.length) label = title;
     }
     snap.activityText = label;
 

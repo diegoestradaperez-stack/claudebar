@@ -55,6 +55,9 @@ typedef NS_ENUM(NSInteger, CBActivityState) {
 @property (nonatomic) pid_t pid;
 @property (nonatomic, copy, nullable) NSString *cwd;
 @property (nonatomic, copy, nullable) NSString *name;
+/// "derived" when Claude Code auto-generated `name` from the folder (e.g.
+/// "claude-code-c5") rather than titling the conversation.
+@property (nonatomic, copy, nullable) NSString *nameSource;
 @property (nonatomic, copy, nullable) NSString *status;
 @property (nonatomic, copy, nullable) NSString *transcriptPath;
 @property (nonatomic) NSTimeInterval lastModified;

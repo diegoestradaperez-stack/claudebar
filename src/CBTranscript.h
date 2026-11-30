@@ -48,6 +48,11 @@ BOOL CBDataContainsToken(NSData *data, const char *token);
 /// Full path to `<sessionId>.jsonl` under any project directory, or nil.
 - (nullable NSString *)transcriptPathForSessionId:(NSString *)sessionId;
 
+/// The most recent AI-generated title seen for a session, or nil. Claude Code
+/// writes these into the transcript as `{"type":"ai-title","aiTitle":…}` and
+/// refreshes them as the conversation develops.
+- (nullable NSString *)titleForSessionId:(NSString *)sessionId;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -22,7 +22,11 @@ running.
 
 **Live activity.** The label next to Clawd names the tool currently running and
 its argument — `Bash: npm test`, `Read: CBUsage.m`, `Task: audit deps` — read
-straight from the active session's transcript.
+straight from the active session's transcript. Once the turn ends it shows the
+session's title instead: Claude Code's own AI title where there is one, falling
+back to the working folder. It deliberately ignores `name` when the registry
+marks it `nameSource: "derived"`, since those are folder slugs like
+`claude-code-c5` that say nothing about the session.
 
 **Every slash command one tap away.** The strip lists built-in commands plus
 anything discovered in `~/.claude/commands`, the project's `.claude/commands`,
