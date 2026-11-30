@@ -15,14 +15,60 @@ static const CGFloat kCBDesignHeight = 30.0;
 /// Matches the CLI's 60 ms per frame.
 static const NSTimeInterval kCBFrameInterval = 0.060;
 
-static const CGFloat kCBGlyphSize = 7.0;
-static const CGFloat kCBRowHeight = 8.0;
-/// The CLI bounces by a whole text row. A full row would overflow the 30pt
-/// Touch Bar, so the hop here is half a row — same beat, scaled to fit.
+/// Clawd is a 9x3 grid of character cells; each cell is two-by-two quadrants.
+/// The sprite is drawn as filled rectangles on that quadrant grid rather than
+/// as text — rendering block glyphs at this size distorts them badly.
+///
+/// Cells are twice as tall as they are wide, matching a terminal character
+/// cell. Square cells make Clawd look squat and stretched; this is what gives
+/// him the proportions he has in the CLI.
+static const CGFloat kCBCellW = 4.0;
+static const CGFloat kCBCellH = 8.0;
+static const CGFloat kCBCols = 9.0;
+static const CGFloat kCBRows = 3.0;
+/// The CLI bounces by a whole text row; half a cell keeps the hop inside the
+/// Touch Bar's 30pt height.
 static const CGFloat kCBBounce = 4.0;
 
 static NSColor *CBClawdBody(void) {
     return [NSColor colorWithSRGBRed:0.851 green:0.467 blue:0.341 alpha:1.0];
+}
+
+/// Fills the holes in the eye band, so the eyes read as solid dark squares the
+/// way `backgroundColor:"clawd_background"` does in the terminal.
+static NSColor *CBClawdEye(void) {
+    return [NSColor colorWithSRGBRed:0.05 green:0.05 blue:0.06 alpha:1.0];
+}
+
+#pragma mark - Quadrant decoding
+
+// Block-element glyphs are just combinations of four quadrants. Decoding them
+// to a bitmask lets the sprite be drawn as crisp rectangles at any size.
+typedef NS_OPTIONS(NSUInteger, CBQuadrant) {
+    CBQuadNone = 0,
+    CBQuadTL   = 1 << 0,
+    CBQuadTR   = 1 << 1,
+    CBQuadBL   = 1 << 2,
+    CBQuadBR   = 1 << 3,
+    CBQuadAll  = CBQuadTL | CBQuadTR | CBQuadBL | CBQuadBR,
+};
+
+static CBQuadrant CBQuadrantsForGlyph(unichar c) {
+    switch (c) {
+        case ' ':      return CBQuadNone;
+        case 0x2588:   return CBQuadAll;                            // █
+        case 0x258C:   return CBQuadTL | CBQuadBL;                  // ▌ left half
+        case 0x2590:   return CBQuadTR | CBQuadBR;                  // ▐ right half
+        case 0x2598:   return CBQuadTL;                             // ▘
+        case 0x259D:   return CBQuadTR;                             // ▝
+        case 0x2596:   return CBQuadBL;                             // ▖
+        case 0x2597:   return CBQuadBR;                             // ▗
+        case 0x259B:   return CBQuadTL | CBQuadTR | CBQuadBL;       // ▛ (hole: BR)
+        case 0x259C:   return CBQuadTL | CBQuadTR | CBQuadBR;       // ▜ (hole: BL)
+        case 0x2599:   return CBQuadTL | CBQuadBL | CBQuadBR;       // ▙ (hole: TR)
+        case 0x259F:   return CBQuadTR | CBQuadBL | CBQuadBR;       // ▟ (hole: TL)
+        default:       return CBQuadNone;
+    }
 }
 
 #pragma mark - Pose table
@@ -186,18 +232,39 @@ static const CBClawdFrame kCBIdleSequence[] = {
 
 #pragma mark - Drawing
 
-+ (NSFont *)glyphFont {
-    // Menlo carries the full Block Elements range; fall back if it's absent.
-    NSFont *font = [NSFont fontWithName:@"Menlo" size:kCBGlyphSize];
-    if (!font) {
-        if (@available(macOS 10.15, *)) {
-            font = [NSFont monospacedSystemFontOfSize:kCBGlyphSize
-                                               weight:NSFontWeightRegular];
-        } else {
-            font = [NSFont userFixedPitchFontOfSize:kCBGlyphSize];
+/// Draws one row of the sprite as quadrant rectangles.
+///
+/// `holeColor` fills the quadrants a glyph leaves empty — used for the eye
+/// band, where the gaps in ▛ / ▜ / ▙ / ▟ are Clawd's eyes.
+static void CBDrawSpriteRow(NSString *row, NSPoint origin,
+                            NSColor *body, NSColor *holeColor) {
+    CGFloat qw = kCBCellW / 2.0;
+    CGFloat qh = kCBCellH / 2.0;
+    for (NSUInteger i = 0; i < row.length; i++) {
+        CBQuadrant quads = CBQuadrantsForGlyph([row characterAtIndex:i]);
+        CGFloat x = origin.x + (i * kCBCellW);
+        CGFloat y = origin.y;
+
+        // Flipped view: top row of quadrants first.
+        NSRect tl = NSMakeRect(x,      y,      qw, qh);
+        NSRect tr = NSMakeRect(x + qw, y,      qw, qh);
+        NSRect bl = NSMakeRect(x,      y + qh, qw, qh);
+        NSRect br = NSMakeRect(x + qw, y + qh, qw, qh);
+
+        if (holeColor) {
+            [holeColor set];
+            if (!(quads & CBQuadTL)) NSRectFill(tl);
+            if (!(quads & CBQuadTR)) NSRectFill(tr);
+            if (!(quads & CBQuadBL)) NSRectFill(bl);
+            if (!(quads & CBQuadBR)) NSRectFill(br);
         }
+
+        [body set];
+        if (quads & CBQuadTL) NSRectFill(tl);
+        if (quads & CBQuadTR) NSRectFill(tr);
+        if (quads & CBQuadBL) NSRectFill(bl);
+        if (quads & CBQuadBR) NSRectFill(br);
     }
-    return font;
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
@@ -224,50 +291,49 @@ static const CBClawdFrame kCBIdleSequence[] = {
     BOOL asleep = (_state == CBActivityStateUnknown);
     CGFloat alpha = asleep ? 0.40 : 1.0;
     NSColor *body = [CBClawdBody() colorWithAlphaComponent:alpha];
-
-    NSFont *font = [CBMascotView glyphFont];
-    NSDictionary *bodyAttrs = @{
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: body,
-        NSKernAttributeName: @0,
-    };
+    NSColor *eye = [CBClawdEye() colorWithAlphaComponent:alpha];
 
     CBClawdPose pose = CBPoseFor(frame.pose);
-    CGFloat glyphW = [@"█" sizeWithAttributes:bodyAttrs].width;
-    CGFloat rowH = kCBRowHeight;
 
-    // Centre the 9-glyph sprite, leaving room for the poof marks either side.
-    // Origins are rounded: block glyphs are solid rectangles, so a fractional
-    // position leaves an antialiased hairline between neighbouring cells.
-    CGFloat spriteW = glyphW * 9.0;
+    // Centre the sprite, leaving room for the poof marks either side.
+    CGFloat spriteW = kCBCellW * kCBCols;
     CGFloat originX = round((kCBDesignWidth - spriteW) / 2.0);
-    CGFloat originY = round((kCBDesignHeight - rowH * 3.0 - kCBBounce) / 2.0)
+    CGFloat originY = round((kCBDesignHeight - kCBCellH * kCBRows - kCBBounce) / 2.0)
                     + (frame.offset * kCBBounce);
 
-    // Row 1 — head. The eye band's corner glyphs steer the gaze.
-    NSString *row1 = [NSString stringWithFormat:@"%@%@%@", pose.r1L, pose.r1E, pose.r1R];
-    [row1 drawAtPoint:NSMakePoint(originX, originY) withAttributes:bodyAttrs];
+    // Row 1 — head. Only the eye band gets its holes filled: those gaps are
+    // the eyes, and the corner glyph chosen by the pose moves them around the
+    // cell to steer Clawd's gaze.
+    CBDrawSpriteRow(pose.r1L, NSMakePoint(originX, originY), body, nil);
+    CBDrawSpriteRow(pose.r1E,
+                    NSMakePoint(originX + kCBCellW * pose.r1L.length, originY),
+                    body, eye);
+    CBDrawSpriteRow(pose.r1R,
+                    NSMakePoint(originX + kCBCellW * (pose.r1L.length + pose.r1E.length),
+                                originY),
+                    body, nil);
 
-    // Row 2 — body.
+    // Row 2 — body, with the arm nubs on either side.
     NSString *row2 = [NSString stringWithFormat:@"%@%@%@", pose.r2L, kCBBodyCore, pose.r2R];
-    [row2 drawAtPoint:NSMakePoint(originX, originY + rowH) withAttributes:bodyAttrs];
+    CBDrawSpriteRow(row2, NSMakePoint(originX, originY + kCBCellH), body, nil);
 
-    // Row 3 — feet, inset by two cells like the CLI's "  ▘▘ ▝▝  ".
-    [kCBFeet drawAtPoint:NSMakePoint(originX + glyphW * 2.0, originY + rowH * 2.0)
-          withAttributes:bodyAttrs];
+    // Row 3 — the four legs, inset by two cells like the CLI's "  ▘▘ ▝▝  ".
+    CBDrawSpriteRow(kCBFeet,
+                    NSMakePoint(originX + kCBCellW * 2.0, originY + kCBCellH * 2.0),
+                    body, nil);
 
     // Poof marks puff out to either side on the way up.
     if (frame.poof != CBPoofNone) {
         NSString *mark = (frame.poof == CBPoofDot) ? @"·" : @"~";
         NSDictionary *poofAttrs = @{
-            NSFontAttributeName: font,
+            NSFontAttributeName: [NSFont systemFontOfSize:8 weight:NSFontWeightBold],
             NSForegroundColorAttributeName: [NSColor.tertiaryLabelColor
                                              colorWithAlphaComponent:0.9],
         };
-        CGFloat markY = originY + rowH;
-        [mark drawAtPoint:NSMakePoint(originX - glyphW * 1.6, markY)
+        CGFloat markY = originY + kCBCellH * 0.6;
+        [mark drawAtPoint:NSMakePoint(originX - kCBCellW * 2.4, markY)
            withAttributes:poofAttrs];
-        [mark drawAtPoint:NSMakePoint(originX + spriteW + glyphW * 0.6, markY)
+        [mark drawAtPoint:NSMakePoint(originX + spriteW + kCBCellW * 0.6, markY)
            withAttributes:poofAttrs];
     }
 
@@ -278,9 +344,9 @@ static const CBClawdFrame kCBIdleSequence[] = {
             NSForegroundColorAttributeName: [NSColor.tertiaryLabelColor
                                              colorWithAlphaComponent:0.9],
         };
-        [@"z" drawAtPoint:NSMakePoint(originX + spriteW + 1.0, originY + rowH * 0.4)
+        [@"z" drawAtPoint:NSMakePoint(originX + spriteW + 1.0, originY + kCBCellH * 0.1)
            withAttributes:zAttrs];
-        [@"z" drawAtPoint:NSMakePoint(originX + spriteW + 4.0, originY - rowH * 0.2)
+        [@"z" drawAtPoint:NSMakePoint(originX + spriteW + 5.0, originY - kCBCellH * 0.4)
            withAttributes:zAttrs];
     }
 

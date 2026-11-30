@@ -215,7 +215,7 @@ static NSImage *CBClaudeMascotImage(CGFloat size) {
     _statusField.lineBreakMode = NSLineBreakByTruncatingTail;
     [_statusField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                            forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [_statusField.widthAnchor constraintEqualToConstant:142].active = YES;
+    [_statusField.widthAnchor constraintEqualToConstant:146].active = YES;
 
     NSStackView *row = [NSStackView stackViewWithViews:@[_mascot, _statusField]];
     row.orientation = NSUserInterfaceLayoutOrientationHorizontal;

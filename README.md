@@ -135,7 +135,12 @@ ClaudeBar reads only local files; it makes no network calls.
 ### Clawd
 
 The sprite table, frame interval and sequences are transcribed from the Claude
-Code CLI so the animation matches the terminal:
+Code CLI so the animation matches the terminal. The glyphs are **not drawn as
+text** — each block element is decoded to its four quadrants and filled as
+rectangles, because rendering them as a tiny font produces a distorted mess.
+Cells are 4x8pt, twice as tall as wide, matching a terminal character cell;
+square cells make Clawd look squat. The gaps in `▛` / `▜` / `▙` / `▟` are his
+eyes, and swapping which corner is missing is what moves his gaze:
 
 ```
 default:    r1L " ▐"  r1E "▛███▜"  r1R "▌"   r2L "▝▜"  r2R "▛▘"
